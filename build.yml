@@ -1,0 +1,76 @@
+name: Build Gerador de Key APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Criar o app
+        run: |
+          mkdir app && cd app
+          mkdir www
+          cat > www/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="pt-br"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Gerador de Key</title>
+          <style>
+          body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:16px}
+          h1{font-size:20px}
+          select,button{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:0;font-size:16px}
+          button{background:#4f8cff;color:#fff}
+          .k{background:#222;padding:10px;border-radius:8px;margin:6px 0;font-family:monospace;word-break:break-all}
+          .k small{display:block;color:#999}
+          </style></head><body>
+          <h1>Gerador de Key</h1>
+          <select id="dur">
+          <option value="1">1 dia</option>
+          <option value="7">7 dias</option>
+          <option value="30">30 dias</option>
+          <option value="0">Permanente</option>
+          </select>
+          <button onclick="gen()">Gerar Key</button>
+          <button onclick="copyJson()" style="background:#2a9d5c">Copiar JSON (keys.json)</button>
+          <button onclick="clearAll()" style="background:#b33">Apagar tudo</button>
+          <div id="list"></div>
+          <script>
+          var A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+          function load(){try{return JSON.parse(localStorage.getItem("keys")||"[]")}catch(e){return []}}
+          function save(k){try{localStorage.setItem("keys",JSON.stringify(k))}catch(e){}}
+          function rnd(){var b=new Uint8Array(16);crypto.getRandomValues(b);var s="";
+          for(var i=0;i<16;i++){s+=A[b[i]%A.length];if(i%4==3&&i<15)s+="-"}return s}
+          function gen(){var d=+document.getElementById("dur").value;var k=load();
+          var exp=d?new Date(Date.now()+d*864e5).toISOString():null;
+          k.unshift({key:rnd(),expires:exp});save(k);render()}
+          function render(){var k=load();var h="";
+          k.forEach(function(x){h+='<div class="k" onclick="cp(\''+x.key+'\')">'+x.key+'<small>'+(x.expires?'expira: '+new Date(x.expires).toLocaleString():'permanente')+'</small></div>'});
+          document.getElementById("list").innerHTML=h}
+          function cp(t){if(navigator.clipboard)navigator.clipboard.writeText(t);alert("Copiado!")}
+          function copyJson(){cp(JSON.stringify({keys:load()},null,2))}
+          function clearAll(){if(confirm("Apagar todas as keys?")){save([]);render()}}
+          render();
+          </script></body></html>
+          EOF
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Gerador Key" com.gerador.key --web-dir www
+          npx cap add android
+          npx cap sync android
+      - name: Compilar APK
+        run: |
+          cd app/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gerador-key-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
